@@ -2395,6 +2395,15 @@
 
         function verificarSenha() {
             let loginDigitado = (document.getElementById('input-usuario-acesso')?.value || '').trim().toLowerCase();
+            document.getElementById('login-screen').style.display = 'none';
+sincronizarDoSupabase();
+iniciarRealtimeHotel();
+(async () => {
+    await inicializarAutoBackupHandle();
+    await fazerBackupAutomatico(getDB(), false);
+})();
+mostrarToast(`Bem-vindo(a), ${usuarioEncontrado.nome}!`);
+            
             let senhaDigitada = document.getElementById('input-senha-acesso').value;
             let db = getDB();
 
@@ -3000,6 +3009,7 @@
 
         function saveDB(db) {
             localStorage.setItem('capri_db_master', JSON.stringify(db));
+            agendarEnvioSupabase(db);
             fazerBackupAutomatico(db, false);
             atualizarSistema();
         }
