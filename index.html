@@ -396,7 +396,108 @@
             }
         }
     </style>
-</head>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+  const SUPABASE_URL = "https://qrajceoyhovtpeertvab.supabase.co";
+  const SUPABASE_KEY = "sb_publishable_jwPUBEJtKVQZjR2PEIPi5w_IfZTncAQ";
+  const HOTEL_DOC_ID = "gestao_hotel_demonstrativo";
+
+  const sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  let saveTimerSupabase = null;
+  let aplicandoRemotoSupabase = false;
+
+  async function sincronizarDoSupabase() {
+    try {
+      const { data, error } = await sbClient
+        .from("hotel_state")
+        .select("payload")
+        .eq("id", HOTEL_DOC_ID)
+        .single();
+
+      if (error) {
+        console.error("Erro ao carregar Supabase:", error);
+        if (typeof atualizarIndicadorAutoBackup === "function") {
+          atualizarIndicadorAutoBackup("Erro Supabase (verifique SQL)", "#fca5a5");
+        }
+        return;
+      }
+
+      if (data && data.payload && Object.keys(data.payload).length > 0) {
+        aplicandoRemotoSupabase = true;
+        localStorage.setItem("capri_db_master", JSON.stringify(data.payload));
+        if (typeof atualizarSistema === "function") atualizarSistema();
+        aplicandoRemotoSupabase = false;
+      } else {
+        const localData = typeof getDB === "function" ? getDB() : null;
+        if (localData) agendarEnvioSupabase(localData);
+      }
+
+      if (typeof atualizarIndicadorAutoBackup === "function") {
+        atualizarIndicadorAutoBackup("Supabase Online • Tempo Real", "#86efac");
+      }
+    } catch (e) {
+      console.error("Falha na sincronização:", e);
+    }
+  }
+
+  function agendarEnvioSupabase(db) {
+    if (aplicandoRemotoSupabase) return;
+    clearTimeout(saveTimerSupabase);
+    saveTimerSupabase = setTimeout(async () => {
+      try {
+        const { error } = await sbClient
+          .from("hotel_state")
+          .upsert({
+            id: HOTEL_DOC_ID,
+            payload: db,
+            updated_at: new Date().toISOString()
+          });
+        if (error) {
+          console.error("Erro ao salvar no Supabase:", error);
+          if (typeof atualizarIndicadorAutoBackup === "function") {
+            atualizarIndicadorAutoBackup("Falha ao salvar no Supabase", "#fca5a5");
+          }
+        } else {
+          const hora = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+          if (typeof atualizarIndicadorAutoBackup === "function") {
+            atualizarIndicadorAutoBackup(`Supabase Salvo • ${hora}`, "#86efac");
+          }
+        }
+      } catch (e) {
+        console.error("Erro no envio Supabase:", e);
+      }
+    }, 350);
+  }
+
+  function iniciarRealtimeHotel() {
+    sbClient
+      .channel("hotel-state-sync")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "hotel_state", filter: `id=eq.${HOTEL_DOC_ID}` },
+        (payload) => {
+          const novo = payload.new?.payload;
+          if (!novo) return;
+          const atualStr = localStorage.getItem("capri_db_master") || "";
+          const novoStr = JSON.stringify(novo);
+          if (novoStr === atualStr) return;
+
+          aplicandoRemotoSupabase = true;
+          localStorage.setItem("capri_db_master", novoStr);
+          if (typeof atualizarSistema === "function") atualizarSistema();
+          const hora = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+          if (typeof atualizarIndicadorAutoBackup === "function") {
+            atualizarIndicadorAutoBackup(`Supabase Sincronizado • ${hora}`, "#86efac");
+          }
+          if (typeof mostrarToast === "function") {
+            mostrarToast("Dados atualizados em tempo real!");
+          }
+          aplicandoRemotoSupabase = false;
+        }
+      )
+      .subscribe();
+  }
+</script>
 <body>
     <div id="toast-container"></div>
 
