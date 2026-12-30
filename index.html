@@ -2395,15 +2395,7 @@
 
         function verificarSenha() {
             let loginDigitado = (document.getElementById('input-usuario-acesso')?.value || '').trim().toLowerCase();
-            document.getElementById('login-screen').style.display = 'none';
-sincronizarDoSupabase();
-iniciarRealtimeHotel();
-(async () => {
-    await inicializarAutoBackupHandle();
-    await fazerBackupAutomatico(getDB(), false);
-})();
-mostrarToast(`Bem-vindo(a), ${usuarioEncontrado.nome}!`);
-            
+
             let senhaDigitada = document.getElementById('input-senha-acesso').value;
             let db = getDB();
 
@@ -2438,6 +2430,8 @@ mostrarToast(`Bem-vindo(a), ${usuarioEncontrado.nome}!`);
             aplicarPermissoesUsuarioLogado();
 
             document.getElementById('login-screen').style.display = 'none';
+            sincronizarDoSupabase();
+            iniciarRealtimeHotel();
             (async () => {
                 await inicializarAutoBackupHandle();
                 await fazerBackupAutomatico(getDB(), false);
@@ -3009,6 +3003,10 @@ mostrarToast(`Bem-vindo(a), ${usuarioEncontrado.nome}!`);
 
         function saveDB(db) {
             localStorage.setItem('capri_db_master', JSON.stringify(db));
+            if (typeof aplicarRemotoSupabase !== 'undefined' && aplicarRemotoSupabase) {
+                atualizarSistema();
+                return;
+            }
             agendarEnvioSupabase(db);
             fazerBackupAutomatico(db, false);
             atualizarSistema();
@@ -7006,78 +7004,3 @@ mostrarToast(`Bem-vindo(a), ${usuarioEncontrado.nome}!`);
     </script>
 </body>
 </html>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script>
-  const SUPABASE_URL = "https://SEU-PROJETO.supabase.co";
-  const SUPABASE_ANON_KEY = "SUA_ANON_KEY";
-  const HOTEL_DOC_ID = "gestao_hotel_demonstrativo";
-
-  const sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-  let dbCache = null;
-  let saveTimer = null;
-  let aplicandoRemoto = false;
-
-  async function sincronizarDoSupabase() {
-    const { data, error } = await sbClient
-      .from("hotel_state")
-      .select("payload, updated_at")
-      .eq("id", HOTEL_DOC_ID)
-      .single();
-
-    if (error) {
-      console.error("Erro ao carregar Supabase:", error);
-      return;
-    }
-    if (data && data.payload && Object.keys(data.payload).length > 0) {
-      aplicandoRemoto = true;
-      dbCache = data.payload;
-      localStorage.setItem("capri_db_master", JSON.stringify(dbCache));
-      if (typeof atualizarSistema === "function") atualizarSistema();
-      aplicandoRemoto = false;
-    }
-  }
-
-  function agendarEnvioSupabase(db) {
-    if (aplicandoRemoto) return;
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(async () => {
-      const { error } = await sbClient
-        .from("hotel_state")
-        .upsert({
-          id: HOTEL_DOC_ID,
-          payload: db,
-          updated_at: new Date().toISOString()
-        });
-      if (error) {
-        console.error("Erro ao salvar no Supabase:", error);
-        if (typeof mostrarToast === "function") {
-          mostrarToast("Falha ao sincronizar com o Supabase.", "error");
-        }
-      }
-    }, 400);
-  }
-
-  function iniciarRealtimeHotel() {
-    sbClient
-      .channel("hotel-state-sync")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "hotel_state", filter: `id=eq.${HOTEL_DOC_ID}` },
-        (payload) => {
-          const novo = payload.new?.payload;
-          if (!novo) return;
-          const atualStr = localStorage.getItem("capri_db_master") || "";
-          const novoStr = JSON.stringify(novo);
-          if (novoStr === atualStr) return;
-
-          aplicandoRemoto = true;
-          dbCache = novo;
-          localStorage.setItem("capri_db_master", novoStr);
-          if (typeof atualizarSistema === "function") atualizarSistema();
-          if (typeof mostrarToast === "function") mostrarToast("Dados atualizados em tempo real.");
-          aplicandoRemoto = false;
-        }
-      )
-      .subscribe();
-  }
-</script>
